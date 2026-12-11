@@ -1,0 +1,5 @@
+mm
+mm_O0
+*.o
+.DS_Store
+__pycache__/
