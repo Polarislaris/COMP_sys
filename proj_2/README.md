@@ -76,6 +76,7 @@
 | `mm.c` | 主程序。包含 6 种循环顺序和 tiled 实现，负责生成数据、计时、验证，结果以 CSV 格式输出到 stdout，进度信息输出到 stderr |
 | `Makefile` | `make` 编译 `mm`（`-O2`）和 `mm_O0`（`-O0`）；`make test` 用小矩阵做快速正确性检查；`make clean` 删除编译产物 |
 | `run.sh` | 一键运行正式实验：编译，记录机器信息（CPU、cache 大小、gcc 版本），运行，保存结果 |
+| `perf.sh` | 🆕 用 Linux `perf` 实测每种配置的 L1 cache miss 次数，除以 n³ 得到每次迭代的 miss 数，和理论值对照 |
 | `plot.py` | 读取 CSV 画图（需要 matplotlib） |
 | `README.md` | 本文件 |
 
@@ -156,6 +157,19 @@ uptime          # 先看服务器负载，load 低一点计时更准
 ```bash
 make mm_O0
 ./mm_O0 3 512 > results_O0.csv
+```
+
+### 4.3b 用 perf 实测 cache miss（可选，需要服务器支持 perf）
+
+```bash
+CORE=15 ./perf.sh 500 512      # 在 CPU 15 上测 n=500 和 n=512，生成 perf_<主机名>.csv
+```
+
+`misses_per_iter` 一列可以直接和理论值对照（ijk/jik 1.25，kij/ikj 0.5，jki/kji 2.0）。脚本内部用 `MM_ONLY` 环境变量让 `mm` 只跑一种配置，也可以手动用：
+
+```bash
+MM_ONLY=ikj ./mm 1 512             # 只跑 ikj
+MM_ONLY=tiled_ijk:32 ./mm 1 512    # 只跑 T=32 的 tiled
 ```
 
 ### 4.4 画图（建议在本地）

@@ -18,6 +18,11 @@
  *
  * CSV goes to stdout, progress messages go to stderr:
  *   ./mm > results.csv
+ *
+ * Run a single config only (used by perf.sh to count cache misses per
+ * config). Verification and speedup are skipped in this mode:
+ *   MM_ONLY=ikj ./mm 1 512
+ *   MM_ONLY=tiled_ijk:32 ./mm 1 512
  */
 #define _POSIX_C_SOURCE 199309L
 #include <math.h>
@@ -199,6 +204,19 @@ int main(int argc, char **argv) {
         for (int s = 0; s < nsizes; s++) sizes[s] = atoi(argv[s + 2]);
     }
 
+    /* Optional single-config filter: MM_ONLY=name or MM_ONLY=name:tile */
+    const char *only = getenv("MM_ONLY");
+    char only_name[32] = "";
+    int only_tile = -1; /* -1 = any tile */
+    if (only && *only) {
+        const char *colon = strchr(only, ':');
+        size_t len = colon ? (size_t)(colon - only) : strlen(only);
+        if (len >= sizeof(only_name)) len = sizeof(only_name) - 1;
+        memcpy(only_name, only, len);
+        only_name[len] = '\0';
+        if (colon) only_tile = atoi(colon + 1);
+    }
+
     const double TOL = 1e-9;
     double *times = malloc(reps * sizeof(double));
 
@@ -216,11 +234,16 @@ int main(int argc, char **argv) {
             b[idx] = (double)rand() / RAND_MAX;
         }
 
-        double base_median = 0.0;
+        double base_median = NAN; /* stays NAN if ijk is filtered out */
+        int have_ref = 0;
         double n3 = (double)n * n * n;
 
         for (int cfg = 0; cfg < NCONFIGS; cfg++) {
             const config_t *C = &CONFIGS[cfg];
+            if (only_name[0] &&
+                (strcmp(C->name, only_name) != 0 ||
+                 (only_tile >= 0 && C->tile != only_tile)))
+                continue;
             fprintf(stderr, "n=%4d  %-10s T=%-3d ... ", n, C->name, C->tile);
 
             for (int r = 0; r < reps; r++) {
@@ -233,9 +256,17 @@ int main(int argc, char **argv) {
 
             /* c now holds the result of the last rep */
             double err = 0.0;
-            if (cfg == 0) memcpy(ref, c, (size_t)n * n * sizeof(double));
-            else err = max_rel_err(c, ref, n);
-            int ok = err <= TOL;
+            const char *status = "PASS";
+            if (cfg == 0) {
+                memcpy(ref, c, (size_t)n * n * sizeof(double));
+                have_ref = 1;
+            } else if (have_ref) {
+                err = max_rel_err(c, ref, n);
+                if (err > TOL) status = "FAIL";
+            } else {
+                err = NAN; /* MM_ONLY mode: no baseline to compare with */
+                status = "SKIP";
+            }
 
             qsort(times, reps, sizeof(double), cmp_double);
             double median = (reps % 2) ? times[reps / 2]
@@ -245,9 +276,9 @@ int main(int argc, char **argv) {
 
             printf("%d,%s,%d,%.6f,%.6f,%.4f,%.4f,%.3e,%s\n", n, C->name, C->tile,
                    median, tmin, median / n3 * 1e9, base_median / median, err,
-                   ok ? "PASS" : "FAIL");
+                   status);
             fflush(stdout);
-            fprintf(stderr, "%.4f s  %s\n", median, ok ? "PASS" : "FAIL");
+            fprintf(stderr, "%.4f s  %s\n", median, status);
         }
         free(a); free(b); free(c); free(ref);
     }
