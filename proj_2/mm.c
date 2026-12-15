@@ -1,9 +1,10 @@
 /*
  * COMP 554 Project 2: Tiling Matrix Multiplication
  *
- * Implementations (9 configs):
+ * Implementations (12 configs):
  *   - Conventional: ijk (baseline), jik, ikj, kij, jki, kji
- *   - Tiled (ijk order inside each tile): T = 16, 32, 64
+ *   - Tiled, ijk order inside each tile (lecture / proposal design): T = 16, 32, 64
+ *   - Tiled, ikj order inside each tile (extension):                 T = 16, 32, 64
  *
  * For every matrix size n:
  *   1. Run each config `reps` times, record median and min wall-clock time
@@ -105,14 +106,14 @@ static void mm_kji(const double *a, const double *b, double *c, int n, int T) {
         }
 }
 
-/* ---------------- Tiled (blocked) version ----------------
+/* ---------------- Tiled (blocked) versions ----------------
  * Outer three loops walk over T x T tiles; inner three loops do a
  * T x T mini matrix multiply in ijk order. MIN() handles the edge
  * tiles when n is not a multiple of T. C must be zeroed first,
  * because partial products from different k-tiles are accumulated.
  * (Fixes the slide's typo: inner loops must increment i1/j1/k1.)
  */
-static void mm_tiled(const double *a, const double *b, double *c, int n, int T) {
+static void mm_tiled_ijk(const double *a, const double *b, double *c, int n, int T) {
     for (int ii = 0; ii < n; ii += T) {
         int ie = MIN(ii + T, n);
         for (int jj = 0; jj < n; jj += T) {
@@ -125,6 +126,29 @@ static void mm_tiled(const double *a, const double *b, double *c, int n, int T) 
                         for (int k = kk; k < ke; k++)
                             sum += a[i * n + k] * b[k * n + j];
                         c[i * n + j] = sum;
+                    }
+            }
+        }
+    }
+}
+
+/* Same tiling (same ii/jj/kk loops), but ikj order inside each tile:
+ * the inner j-loop walks rows of B and C contiguously and has no
+ * loop-carried dependency on a single sum, unlike the ijk inner loop.
+ * Lets us compare tiled vs. untiled with the SAME inner loop order.
+ */
+static void mm_tiled_ikj(const double *a, const double *b, double *c, int n, int T) {
+    for (int ii = 0; ii < n; ii += T) {
+        int ie = MIN(ii + T, n);
+        for (int jj = 0; jj < n; jj += T) {
+            int je = MIN(jj + T, n);
+            for (int kk = 0; kk < n; kk += T) {
+                int ke = MIN(kk + T, n);
+                for (int i = ii; i < ie; i++)
+                    for (int k = kk; k < ke; k++) {
+                        double r = a[i * n + k];
+                        for (int j = jj; j < je; j++)
+                            c[i * n + j] += r * b[k * n + j];
                     }
             }
         }
@@ -146,9 +170,12 @@ static const config_t CONFIGS[] = {
     {"kij", mm_kij, 0},
     {"jki", mm_jki, 0},
     {"kji", mm_kji, 0},
-    {"tiled_ijk", mm_tiled, 16},
-    {"tiled_ijk", mm_tiled, 32},
-    {"tiled_ijk", mm_tiled, 64},
+    {"tiled_ijk", mm_tiled_ijk, 16},
+    {"tiled_ijk", mm_tiled_ijk, 32},
+    {"tiled_ijk", mm_tiled_ijk, 64},
+    {"tiled_ikj", mm_tiled_ikj, 16},
+    {"tiled_ikj", mm_tiled_ikj, 32},
+    {"tiled_ikj", mm_tiled_ikj, 64},
 };
 #define NCONFIGS ((int)(sizeof(CONFIGS) / sizeof(CONFIGS[0])))
 

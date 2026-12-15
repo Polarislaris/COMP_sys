@@ -3,7 +3,7 @@
 # and normalize by n^3 to get misses per inner-loop iteration
 # (compare with the lecture's theory: ijk/jik 1.25, kij/ikj 0.5, jki/kji 2.0).
 #
-# Usage:  ./perf.sh [n ...]           default n = 500 512
+# Usage:  ./perf.sh [n ...]   default n = 100 200 250 256 300 400 500 512 600 750 1000 1024
 #         CORE=15 ./perf.sh 500 512   pin to CPU 15 (default: CPU 0)
 #
 # Note: counts include the O(n^2) matrix initialization, which is
@@ -12,12 +12,12 @@ set -e
 cd "$(dirname "$0")"
 make -s mm
 
-SIZES=${*:-500 512}
+SIZES=${*:-100 200 250 256 300 400 500 512 600 750 1000 1024}
 CORE=${CORE:-0}
 OUT=perf_$(hostname -s).csv
 PIN=""
 command -v taskset >/dev/null && PIN="taskset -c $CORE"
-CONFIGS="ijk jik ikj kij jki kji tiled_ijk:16 tiled_ijk:32 tiled_ijk:64"
+CONFIGS="ijk jik ikj kij jki kji tiled_ijk:16 tiled_ijk:32 tiled_ijk:64 tiled_ikj:16 tiled_ikj:32 tiled_ikj:64"
 
 echo "n,impl,tile,l1_loads,l1_misses,loads_per_iter,misses_per_iter,miss_rate" > "$OUT"
 for n in $SIZES; do

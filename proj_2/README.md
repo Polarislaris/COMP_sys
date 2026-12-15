@@ -37,7 +37,7 @@
 
 ## 2. 实验设计
 
-### 2.1 实现（共 9 种配置）
+### 2.1 实现（共 12 种配置）
 
 | # | 实现 | 循环顺序 | Tile size |
 |---|---|---|---|
@@ -50,6 +50,12 @@
 | 7 | Tiled（块内 ijk） | ijk | 16×16 |
 | 8 | Tiled（块内 ijk） | ijk | 32×32 |
 | 9 | Tiled（块内 ijk） | ijk | 64×64 |
+| 10 | 🆕 Tiled（块内 ikj） | ikj | 16×16 |
+| 11 | 🆕 Tiled（块内 ikj） | ikj | 32×32 |
+| 12 | 🆕 Tiled（块内 ikj） | ikj | 64×64 |
+
+- 1–9 是 proposal 的设计（tiled 的块内用 ijk，和讲义第 12 页一致）。
+- 10–12 是扩展：分块方式（外三层 ii/jj/kk 循环）和 7–9 完全一样，只是块内改用 ikj 顺序。用途是在**循环顺序相同**的前提下比较分块和不分块（tiled-ikj 对比 ikj），以及块内循环顺序对 tiling 效果的影响（tiled-ikj 对比 tiled-ijk）。
 
 ### 2.2 与 proposal 相比的改动
 
@@ -59,6 +65,8 @@
 | 性能指标 | 运行时间、speedup | 运行时间、speedup，🆕 **加上 ns/iter = 时间 ÷ n³**，不同 n 之间可以直接比较 |
 | Tiled 边界处理 | 只考虑 n 是 T 的倍数 | 🆕 用 `MIN()` 处理边缘块，任意 n 都能正确计算 |
 | 编译器优化 | 未写明 | 🆕 正式实验用 `-O2`，另外提供 `-O0` 版用于对比 |
+| Cache miss | 只做理论分析 | 🆕 用 `perf` 实测 L1 miss，和理论值对照 |
+| Tiled 版本 | 块内 ijk | 🆕 加上块内 ikj 的扩展版本（见 2.1） |
 
 其余部分和 proposal 一致：
 - **输入数据**：A、B 用固定随机种子（`srand(554)`）生成 [0,1] 之间的随机 double，所有实现用完全相同的输入；C 每次运行前清零。
@@ -73,11 +81,11 @@
 
 | 文件 | 作用 |
 |---|---|
-| `mm.c` | 主程序。包含 6 种循环顺序和 tiled 实现，负责生成数据、计时、验证，结果以 CSV 格式输出到 stdout，进度信息输出到 stderr |
+| `mm.c` | 主程序。包含 6 种循环顺序和两种 tiled 实现（块内 ijk / 块内 ikj），负责生成数据、计时、验证，结果以 CSV 格式输出到 stdout，进度信息输出到 stderr |
 | `Makefile` | `make` 编译 `mm`（`-O2`）和 `mm_O0`（`-O0`）；`make test` 用小矩阵做快速正确性检查；`make clean` 删除编译产物 |
 | `run.sh` | 一键运行正式实验：编译，记录机器信息（CPU、cache 大小、gcc 版本），运行，保存结果 |
 | `perf.sh` | 🆕 用 Linux `perf` 实测每种配置的 L1 cache miss 次数，除以 n³ 得到每次迭代的 miss 数，和理论值对照 |
-| `plot.py` | 读取 CSV 画图（需要 matplotlib） |
+| `plot.py` | 读取所有 CSV，在 `figs/` 里生成报告用的图（PNG 和 PDF）和汇总表（需要 matplotlib） |
 | `README.md` | 本文件 |
 
 ### `mm.c` 的命令行参数
@@ -93,7 +101,7 @@
 | 列 | 含义 |
 |---|---|
 | `n` | 矩阵大小 |
-| `impl` | 实现名称（ijk、jik、…、tiled_ijk） |
+| `impl` | 实现名称（ijk、jik、…、tiled_ijk、tiled_ikj） |
 | `tile` | tile size，0 表示不分块 |
 | `median_s` / `min_s` | 运行时间的中位数 / 最小值（秒） |
 | `ns_per_iter` | 中位数 ÷ n³，单位 ns，即每次 inner loop 迭代的时间 |
@@ -103,11 +111,17 @@
 
 ### `plot.py` 生成的图
 
-| 图 | 内容 |
+运行 `python3 plot.py pyrite`（参数是主机名），会读取 `results_pyrite.csv`、`results_large_pyrite.csv`、`results_O0_pyrite.csv`、`perf_pyrite.csv`，缺少的文件会自动跳过。
+
+| 文件（在 `figs/` 里） | 内容 |
 |---|---|
-| `fig1_ns_per_iter.png` | ns/iter 随 n 的变化（对应讲义的 Core i7 图） |
-| `fig2_speedup.png` | 各实现相对 ijk 的 speedup 随 n 的变化 |
-| `fig3_n512_bar.png` | n = 512 时各实现的 speedup 柱状图（对应 proposal 原设计） |
+| `fig1_loop_orders` | 6 种循环顺序的 ns/iter 随 n 的变化（对应讲义的 Core i7 图；2 的幂单独放在图 5） |
+| `fig2_l1_misses` | perf 实测的 L1 miss/iter 随 n 的变化，画出讲义理论值和按 64 B block 修正后的理论值；2 的幂用空心圆标出 |
+| `fig3_tiling_vs_n` | tiled（块内 ijk / 块内 ikj，T=16/32/64）和 ijk、ikj 的 ns/iter 随 n 的变化 |
+| `fig4_time_vs_misses_n750` | n=750 时各配置的时间和 miss 数并排对比（说明 miss 最少不一定最快） |
+| `fig5_power_of_two` | 2 的幂的 conflict miss：时间（500/512/550）和 miss（500/512、1000/1024） |
+| `fig6_O0_vs_O2` | -O0 和 -O2 下各配置相对 ijk 的 speedup |
+| `table1_summary.csv` | n=750 的汇总表：ns/iter、speedup、miss、-O0 结果 |
 
 ---
 
@@ -156,16 +170,22 @@ uptime          # 先看服务器负载，load 低一点计时更准
 
 ```bash
 make mm_O0
-./mm_O0 3 512 > results_O0.csv
+./mm_O0 3 256 500 512 750 > results_O0_<主机名>.csv
+```
+
+大矩阵（可选）：
+
+```bash
+./mm 3 1000 1250 1500 > results_large_<主机名>.csv
 ```
 
 ### 4.3b 用 perf 实测 cache miss（可选，需要服务器支持 perf）
 
 ```bash
-CORE=15 ./perf.sh 500 512      # 在 CPU 15 上测 n=500 和 n=512，生成 perf_<主机名>.csv
+./perf.sh            # 默认 n = 100 200 250 256 300 400 500 512 600 750 1000 1024，生成 perf_<主机名>.csv
 ```
 
-`misses_per_iter` 一列可以直接和理论值对照（ijk/jik 1.25，kij/ikj 0.5，jki/kji 2.0）。脚本内部用 `MM_ONLY` 环境变量让 `mm` 只跑一种配置，也可以手动用：
+`misses_per_iter` 一列可以直接和理论值对照（讲义：ijk/jik 1.25，kij/ikj 0.5，jki/kji 2.0；按 64 B block 修正后：1.125、0.125、2.0）。脚本内部用 `MM_ONLY` 环境变量让 `mm` 只跑一种配置，也可以手动用：
 
 ```bash
 MM_ONLY=ikj ./mm 1 512             # 只跑 ikj
@@ -179,11 +199,11 @@ MM_ONLY=tiled_ijk:32 ./mm 1 512    # 只跑 T=32 的 tiled
 ```bash
 # 在本地执行
 # 方式 A clone 的路径：
-scp netid@ssh.clear.rice.edu:~/COMP_sys/proj_2/results_*.csv .
+scp "netid@ssh.clear.rice.edu:~/COMP_sys/proj_2/*.csv" .
 # 方式 B scp 的路径：
-# scp netid@ssh.clear.rice.edu:~/proj_2/results_*.csv .
+# scp "netid@ssh.clear.rice.edu:~/proj_2/*.csv" .
 pip3 install matplotlib        # 如果还没装
-python3 plot.py results_<主机名>.csv
+python3 plot.py <主机名>        # 例如 python3 plot.py pyrite，图输出到 figs/
 ```
 
 ### 4.5 注意事项
