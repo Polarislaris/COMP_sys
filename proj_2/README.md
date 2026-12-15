@@ -179,13 +179,21 @@ make mm_O0
 ./mm 3 1000 1250 1500 > results_large_<主机名>.csv
 ```
 
-### 4.3b 用 perf 实测 cache miss（可选，需要服务器支持 perf）
+### 4.3b 在 Pyrite 上复测 L1 事件和大矩阵耗时
+
+在含有新版 `perf.sh`、`mm.c`、`Makefile` 的目录执行。脚本针对 Xeon E5-2640 v4，默认使用 CPU 0。若 CPU 0 不可用，给各命令加同一个 `CORE=可用编号`。每次输出到独立的 `reruns/` 子目录，不改原 CSV。先单独运行第一条，确认计数正常再继续。各实验串行运行。
 
 ```bash
-./perf.sh            # 默认 n = 100 200 250 256 300 400 500 512 600 750 1000 1024，生成 perf_<主机名>.csv
+bash perf.sh --check    # 4 个配置，在 jki 512 上额外比较通用事件与 replacement
+bash perf.sh --full     # 原 12 个尺寸 × 12 种配置，各一次
+bash perf.sh --timing   # -O2，750/1000/1250/1500，各 3 轮，每轮 3 次取中位数
 ```
 
-`misses_per_iter` 一列可以直接和理论值对照（讲义：ijk/jik 1.25，kij/ikj 0.5，jki/kji 2.0；按 64 B block 修正后：1.125、0.125、2.0）。脚本内部用 `MM_ONLY` 环境变量让 `mm` 只跑一种配置，也可以手动用：
+`--check` 中查看原始计数是否有效，是否出现未支持、未计数、调度时间不足或 misses 超过 loads。另看 alias.stat 的两个事件计数是否接近。出错时保留输出目录排查。可用 `bash perf.sh 512 750` 只复测指定尺寸的全部配置。
+
+新版 perf CSV 的 `l1_loads` 和 `l1_misses` 分别对应 r81d0 和 r08d1（退休的 load 微操作和发生 L1 miss 的退休 load 微操作），`miss_rate` 为二者之比（misses / loads）。`l1_replacements` 对应 r0151。三个事件只计用户态，覆盖整个程序，包括初始化。`*_per_iter` 均除以 n³。旧版 CSV 中的通用事件 L1-dcache-load-misses 在 Broadwell 上通常对应 L1D.REPLACEMENT。新旧同名列含义不同，勿直接拼接。核对结果后再更新绘图输入。
+
+单独运行某个实现时，也可以手动用：
 
 ```bash
 MM_ONLY=ikj ./mm 1 512             # 只跑 ikj
